@@ -1,0 +1,172 @@
+--  10: Crearea secventei pentru gestionarea ID-urilor ONG-ului
+CREATE SEQUENCE seq_id_ong 
+START WITH 1 
+INCREMENT BY 1;
+
+-- 11: Crearea tabelelor în SQL
+DROP TABLE Voluntar_eveniment CASCADE CONSTRAINTS;
+DROP TABLE Eveniment CASCADE CONSTRAINTS;
+DROP TABLE Proiect CASCADE CONSTRAINTS;
+DROP TABLE Donatie CASCADE CONSTRAINTS;
+DROP TABLE Donator CASCADE CONSTRAINTS;
+DROP TABLE Voluntar CASCADE CONSTRAINTS;
+DROP TABLE Membru CASCADE CONSTRAINTS;
+CREATE TABLE Membru (
+    id_membru NUMBER(10) PRIMARY KEY,
+    nume VARCHAR2(50) NOT NULL,
+    prenume VARCHAR2(50),
+    email VARCHAR2(100) UNIQUE NOT NULL,
+    telefon VARCHAR2(15),
+    data_aderare DATE DEFAULT SYSDATE
+);
+
+CREATE TABLE Donator (
+    id_donator NUMBER(10) PRIMARY KEY,
+    nume_donator VARCHAR2(100) NOT NULL,
+    tip_donator VARCHAR2(20) CHECK (tip_donator IN ('Fizic', 'Juridic')),
+    email VARCHAR2(100) UNIQUE
+);
+
+CREATE TABLE Donatie (
+    id_donatie NUMBER(10) PRIMARY KEY,
+    id_donator NUMBER(10) NOT NULL,
+    suma NUMBER(10,2) NOT NULL CHECK (suma > 0),
+    moneda VARCHAR2(3) DEFAULT 'RON',
+    data_plata DATE,
+    CONSTRAINT fk_donatie_donator FOREIGN KEY (id_donator) REFERENCES Donator(id_donator)
+);
+
+CREATE TABLE Proiect (
+    id_proiect NUMBER(10) PRIMARY KEY,
+    id_membru NUMBER(10) NOT NULL,
+    titlu VARCHAR2(100) NOT NULL,
+    descriere CLOB,
+    data_start DATE NOT NULL,
+    data_final DATE,
+    CONSTRAINT fk_proiect_membru FOREIGN KEY (id_membru) REFERENCES Membru(id_membru),
+    CONSTRAINT chk_data_proiect CHECK (data_final > data_start)
+);
+
+CREATE TABLE Eveniment (
+    id_eveniment NUMBER(10) PRIMARY KEY,
+    id_proiect NUMBER(10) NOT NULL,
+    nume_eveniment VARCHAR2(100) NOT NULL,
+    locatie VARCHAR2(100),
+    data_ora DATE,
+    CONSTRAINT fk_eveniment_proiect FOREIGN KEY (id_proiect) REFERENCES Proiect(id_proiect)
+);
+
+CREATE TABLE Voluntar (
+    id_voluntar NUMBER(10) PRIMARY KEY,
+    nume VARCHAR2(50) NOT NULL,
+    email VARCHAR2(100) UNIQUE NOT NULL,
+    data_nasterii DATE,
+    ocupatie VARCHAR2(50)
+);
+
+CREATE TABLE Voluntar_eveniment (
+    id_voluntar NUMBER(10),
+    id_eveniment NUMBER(10),
+    ore_lucrate NUMBER(4,2),
+    rol_voluntar VARCHAR2(50),
+    PRIMARY KEY (id_voluntar, id_eveniment),
+    CONSTRAINT fk_ve_voluntar FOREIGN KEY (id_voluntar) REFERENCES Voluntar(id_voluntar),
+    CONSTRAINT fk_ve_eveniment FOREIGN KEY (id_eveniment) REFERENCES Eveniment(id_eveniment)
+);
+
+--trigger pentru restrictie de varsta 
+CREATE OR REPLACE TRIGGER trg_check_varsta_voluntar
+BEFORE INSERT OR UPDATE ON Voluntar
+FOR EACH ROW
+BEGIN
+    IF :NEW.data_nasterii > SYSDATE - INTERVAL '16' YEAR THEN
+        RAISE_APPLICATION_ERROR(-20001, 'Eroare: Voluntarul trebuie sa aiba minim 16 ani!');
+    END IF;
+END;
+/
+-- Inserarea de date
+-- 1. MEMBRU (5 rânduri)
+INSERT INTO Membru (id_membru, nume, prenume, email, telefon) VALUES (seq_id_ong.NEXTVAL, 'Popescu', 'Ion', 'ion.p@ong.ro', '0722111222');
+INSERT INTO Membru (id_membru, nume, prenume, email, telefon) VALUES (seq_id_ong.NEXTVAL, 'Ionescu', 'Elena', 'elena.i@ong.ro', '0733444555');
+INSERT INTO Membru (id_membru, nume, prenume, email, telefon) VALUES (seq_id_ong.NEXTVAL, 'Dumitru', 'Andrei', 'andrei.d@ong.ro', '0744555666');
+INSERT INTO Membru (id_membru, nume, prenume, email, telefon) VALUES (seq_id_ong.NEXTVAL, 'Stan', 'Maria', 'maria.s@ong.ro', '0755666777');
+INSERT INTO Membru (id_membru, nume, prenume, email, telefon) VALUES (seq_id_ong.NEXTVAL, 'Marin', 'Vasile', 'vasile.m@ong.ro', '0766777888');
+
+-- 2. DONATOR (5 rânduri)
+INSERT INTO Donator (id_donator, nume_donator, tip_donator, email) VALUES (seq_id_ong.NEXTVAL, 'OMV Petrom', 'Juridic', 'contact@petrom.ro');
+INSERT INTO Donator (id_donator, nume_donator, tip_donator, email) VALUES (seq_id_ong.NEXTVAL, 'George Enescu', 'Fizic', 'george.e@email.ro');
+INSERT INTO Donator (id_donator, nume_donator, tip_donator, email) VALUES (seq_id_ong.NEXTVAL, 'BCR', 'Juridic', 'csr@bcr.ro');
+INSERT INTO Donator (id_donator, nume_donator, tip_donator, email) VALUES (seq_id_ong.NEXTVAL, 'Ana Radu', 'Fizic', 'ana.radu@gmail.ro');
+INSERT INTO Donator (id_donator, nume_donator, tip_donator, email) VALUES (seq_id_ong.NEXTVAL, 'Dedeman', 'Juridic', 'sponsor@dedeman.ro');
+
+-- 3. VOLUNTAR (5 rânduri - toți peste 16 ani)
+INSERT INTO Voluntar (id_voluntar, nume, email, data_nasterii, ocupatie) VALUES (seq_id_ong.NEXTVAL, 'Mihai G.', 'mihai@ong.ro', TO_DATE('1995-05-20', 'YYYY-MM-DD'), 'Student');
+INSERT INTO Voluntar (id_voluntar, nume, email, data_nasterii, ocupatie) VALUES (seq_id_ong.NEXTVAL, 'Andreea L.', 'andreea@ong.ro', TO_DATE('2000-10-10', 'YYYY-MM-DD'), 'Angajat');
+INSERT INTO Voluntar (id_voluntar, nume, email, data_nasterii, ocupatie) VALUES (seq_id_ong.NEXTVAL, 'Cosmin B.', 'cosmin@ong.ro', TO_DATE('1988-02-15', 'YYYY-MM-DD'), 'Liber-profesionist');
+INSERT INTO Voluntar (id_voluntar, nume, email, data_nasterii, ocupatie) VALUES (seq_id_ong.NEXTVAL, 'Elena P.', 'elena.p@ong.ro', TO_DATE('2005-12-01', 'YYYY-MM-DD'), 'Student');
+INSERT INTO Voluntar (id_voluntar, nume, email, data_nasterii, ocupatie) VALUES (seq_id_ong.NEXTVAL, 'Adrian S.', 'adrian@ong.ro', TO_DATE('1992-07-30', 'YYYY-MM-DD'), 'Angajat');
+
+-- 4. PROIECT (5 rânduri - legate de Membri)
+INSERT INTO Proiect (id_proiect, id_membru, titlu, descriere, data_start) 
+SELECT seq_id_ong.NEXTVAL, id_membru, 'Masa Calda', 'Hrană bătrâni', SYSDATE FROM Membru WHERE email = 'ion.p@ong.ro';
+INSERT INTO Proiect (id_proiect, id_membru, titlu, descriere, data_start) 
+SELECT seq_id_ong.NEXTVAL, id_membru, 'Eco Delta', 'Curățare maluri', SYSDATE FROM Membru WHERE email = 'elena.i@ong.ro';
+INSERT INTO Proiect (id_proiect, id_membru, titlu, descriere, data_start) 
+SELECT seq_id_ong.NEXTVAL, id_membru, 'Cod Viitor', 'Cursuri copii', SYSDATE FROM Membru WHERE email = 'andrei.d@ong.ro';
+INSERT INTO Proiect (id_proiect, id_membru, titlu, descriere, data_start) 
+SELECT seq_id_ong.NEXTVAL, id_membru, 'Padurea Noastra', 'Replantări', SYSDATE FROM Membru WHERE email = 'maria.s@ong.ro';
+INSERT INTO Proiect (id_proiect, id_membru, titlu, descriere, data_start) 
+SELECT seq_id_ong.NEXTVAL, id_membru, 'Scoli Noi', 'Renovări', SYSDATE FROM Membru WHERE email = 'vasile.m@ong.ro';
+
+-- 5. DONATIE (5 rânduri - legate de Donatori)
+INSERT INTO Donatie (id_donatie, id_donator, suma, moneda, data_plata) 
+SELECT seq_id_ong.NEXTVAL, id_donator, 5000, 'RON', SYSDATE FROM Donator WHERE nume_donator = 'OMV Petrom';
+INSERT INTO Donatie (id_donatie, id_donator, suma, moneda, data_plata) 
+SELECT seq_id_ong.NEXTVAL, id_donator, 200, 'EUR', SYSDATE FROM Donator WHERE nume_donator = 'George Enescu';
+INSERT INTO Donatie (id_donatie, id_donator, suma, moneda, data_plata) 
+SELECT seq_id_ong.NEXTVAL, id_donator, 1000, 'RON', SYSDATE FROM Donator WHERE nume_donator = 'BCR';
+INSERT INTO Donatie (id_donatie, id_donator, suma, moneda, data_plata) 
+SELECT seq_id_ong.NEXTVAL, id_donator, 50, 'USD', SYSDATE FROM Donator WHERE nume_donator = 'Ana Radu';
+INSERT INTO Donatie (id_donatie, id_donator, suma, moneda, data_plata) 
+SELECT seq_id_ong.NEXTVAL, id_donator, 3000, 'RON', SYSDATE FROM Donator WHERE nume_donator = 'Dedeman';
+
+-- 6. EVENIMENT (5 rânduri - legate de Proiecte)
+INSERT INTO Eveniment (id_eveniment, id_proiect, nume_eveniment, locatie) 
+SELECT seq_id_ong.NEXTVAL, id_proiect, 'Distribuție S1', 'București' FROM Proiect WHERE titlu = 'Masa Calda';
+INSERT INTO Eveniment (id_eveniment, id_proiect, nume_eveniment, locatie) 
+SELECT seq_id_ong.NEXTVAL, id_proiect, 'Colectare Plastic', 'Tulcea' FROM Proiect WHERE titlu = 'Eco Delta';
+INSERT INTO Eveniment (id_eveniment, id_proiect, nume_eveniment, locatie) 
+SELECT seq_id_ong.NEXTVAL, id_proiect, 'Workshop Python', 'Online' FROM Proiect WHERE titlu = 'Cod Viitor';
+INSERT INTO Eveniment (id_eveniment, id_proiect, nume_eveniment, locatie) 
+SELECT seq_id_ong.NEXTVAL, id_proiect, 'Plantare Brazi', 'Azuga' FROM Proiect WHERE titlu = 'Padurea Noastra';
+INSERT INTO Eveniment (id_eveniment, id_proiect, nume_eveniment, locatie) 
+SELECT seq_id_ong.NEXTVAL, id_proiect, 'Vopsire Garduri', 'Slobozia' FROM Proiect WHERE titlu = 'Scoli Noi';
+
+-- 7. VOLUNTAR_EVENIMENT (10 rânduri - Tabel Asociativ)
+INSERT INTO Voluntar_eveniment (id_voluntar, id_eveniment, ore_lucrate, rol_voluntar)
+SELECT (SELECT id_voluntar FROM Voluntar WHERE email='mihai@ong.ro'), (SELECT id_eveniment FROM Eveniment WHERE nume_eveniment='Distribuție S1'), 4, 'Logistică' FROM DUAL;
+INSERT INTO Voluntar_eveniment (id_voluntar, id_eveniment, ore_lucrate, rol_voluntar)
+SELECT (SELECT id_voluntar FROM Voluntar WHERE email='andreea@ong.ro'), (SELECT id_eveniment FROM Eveniment WHERE nume_eveniment='Distribuție S1'), 4, 'Distribuție' FROM DUAL;
+INSERT INTO Voluntar_eveniment (id_voluntar, id_eveniment, ore_lucrate, rol_voluntar)
+SELECT (SELECT id_voluntar FROM Voluntar WHERE email='cosmin@ong.ro'), (SELECT id_eveniment FROM Eveniment WHERE nume_eveniment='Colectare Plastic'), 6, 'Coordonator' FROM DUAL;
+INSERT INTO Voluntar_eveniment (id_voluntar, id_eveniment, ore_lucrate, rol_voluntar)
+SELECT (SELECT id_voluntar FROM Voluntar WHERE email='elena.p@ong.ro'), (SELECT id_eveniment FROM Eveniment WHERE nume_eveniment='Colectare Plastic'), 5, 'Voluntar' FROM DUAL;
+INSERT INTO Voluntar_eveniment (id_voluntar, id_eveniment, ore_lucrate, rol_voluntar)
+SELECT (SELECT id_voluntar FROM Voluntar WHERE email='adrian@ong.ro'), (SELECT id_eveniment FROM Eveniment WHERE nume_eveniment='Workshop Python'), 3, 'Mentor' FROM DUAL;
+INSERT INTO Voluntar_eveniment (id_voluntar, id_eveniment, ore_lucrate, rol_voluntar)
+SELECT (SELECT id_voluntar FROM Voluntar WHERE email='mihai@ong.ro'), (SELECT id_eveniment FROM Eveniment WHERE nume_eveniment='Workshop Python'), 2, 'Suport IT' FROM DUAL;
+INSERT INTO Voluntar_eveniment (id_voluntar, id_eveniment, ore_lucrate, rol_voluntar)
+SELECT (SELECT id_voluntar FROM Voluntar WHERE email='andreea@ong.ro'), (SELECT id_eveniment FROM Eveniment WHERE nume_eveniment='Plantare Brazi'), 8, 'Plantator' FROM DUAL;
+INSERT INTO Voluntar_eveniment (id_voluntar, id_eveniment, ore_lucrate, rol_voluntar)
+SELECT (SELECT id_voluntar FROM Voluntar WHERE email='cosmin@ong.ro'), (SELECT id_eveniment FROM Eveniment WHERE nume_eveniment='Plantare Brazi'), 8, 'Supraveghetor' FROM DUAL;
+INSERT INTO Voluntar_eveniment (id_voluntar, id_eveniment, ore_lucrate, rol_voluntar)
+SELECT (SELECT id_voluntar FROM Voluntar WHERE email='elena.p@ong.ro'), (SELECT id_eveniment FROM Eveniment WHERE nume_eveniment='Vopsire Garduri'), 5, 'Pictor' FROM DUAL;
+INSERT INTO Voluntar_eveniment (id_voluntar, id_eveniment, ore_lucrate, rol_voluntar)
+SELECT (SELECT id_voluntar FROM Voluntar WHERE email='adrian@ong.ro'), (SELECT id_eveniment FROM Eveniment WHERE nume_eveniment='Vopsire Garduri'), 5, 'Logistică' FROM DUAL;
+
+COMMIT;
+
+--test trigger
+
+INSERT INTO Voluntar (id_voluntar, nume, email, data_nasterii) 
+VALUES (seq_id_ong.NEXTVAL, 'Andrei Mic', 'bebe@test.ro', TO_DATE('2020-01-01', 'YYYY-MM-DD'));

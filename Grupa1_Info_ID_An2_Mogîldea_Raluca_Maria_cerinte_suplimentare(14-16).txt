@@ -1,0 +1,146 @@
+--14. Crearea unei vizualizări complexe.
+/*
+    Definiție: O vizualizare complexă extrage date din mai multe tabele (prin joncțiune).
+   Operațiile LMD (DML) sunt permise doar pe coloane ce aparțin tabelului care își
+   păstrează cheia unică în vizualizare (Key-Preserved Table).
+*/
+-- Pasul 1: Crearea vizualizării complexe între Eveniment și Proiect
+-- Tabelul 'Eveniment' este key-preserved deoarece id_eveniment rămâne cheie unică.
+CREATE OR REPLACE VIEW v_evenimente_proiecte AS
+SELECT e.id_eveniment, 
+       e.nume_eveniment, 
+       e.locatie,
+       p.id_proiect, 
+       p.titlu AS titlu_proiect
+FROM Eveniment e
+JOIN Proiect p ON e.id_proiect = p.id_proiect;
+
+
+/*
+   A) EXEMPLU DE OPERAȚIE LMD PERMISĂ
+   
+   Explicație: Modificarea coloanei 'locatie' este permisă deoarece această coloană 
+   aparține tabelului 'Eveniment' (tabelul key-preserved). Oracle știe exact ce 
+   rând din tabela de bază trebuie să actualizeze.
+*/
+UPDATE v_evenimente_proiecte
+SET locatie = 'București Central'
+WHERE id_eveniment = (SELECT MIN(id_eveniment) FROM Eveniment);
+
+COMMIT; -- Salvarea modificării permise
+
+
+/* 
+  B) EXEMPLU DE OPERAȚIE LMD NEPERMISĂ
+   
+   Explicație: Încercarea de a insera un rând nou care modifică ambele tabele de bază 
+   (atât Eveniment, cât și Proiect) în același timp va fi oprită de Oracle. */
+INSERT INTO v_evenimente_proiecte (id_eveniment, nume_eveniment, locatie, id_proiect, titlu_proiect)
+VALUES (999, 'Eveniment Test Eroare', 'Online', 999, 'Proiect Fantoma');
+
+--15. Formulați în limbaj natural și implementați în SQL: o cerere ce utilizează operația outer-join pe minimum 4 tabele, o cerere ce utilizează operația division și o cerere care implementează analiza top-n. 
+/*
+   CEREREA 1: Operația OUTER-JOIN pe minimum 4 tabele
+   
+   Să se afișeze o situație completă a resurselor umane și de 
+   activitate din cadrul ONG-ului. Raportul va include toți membrii asociației, 
+   titlurile proiectelor pe care le coordonează (dacă există), numele evenimentelor 
+   organizate sub umbrela acelor proiecte (dacă există) și numărul de ore 
+   lucrate de voluntari la fiecare eveniment în parte (dacă s-au înregistrat). 
+   Se folosește LEFT OUTER JOIN pe 4 tabele pentru a nu pierde din raport membrii 
+   fără proiecte, proiectele fără evenimente sau evenimentele noi fără voluntari.
+ */
+SELECT m.nume AS Coordonator,
+       p.titlu AS Titlu_Proiect,
+       e.nume_eveniment AS Eveniment,
+       ve.ore_lucrate AS Ore_Voluntar
+FROM Membru m
+LEFT OUTER JOIN Proiect p ON m.id_membru = p.id_membru
+LEFT OUTER JOIN Eveniment e ON p.id_proiect = e.id_proiect
+LEFT OUTER JOIN Voluntar_eveniment ve ON e.id_eveniment = ve.id_eveniment;
+
+
+/* 
+   CEREREA 2: Operația de Diviziune Relațională (Division)
+   
+   Să se găsească ID-ul și numele acelor voluntari extrem de dedicați 
+   care au participat la TOATE evenimentele organizate de către asociație. 
+   Această cerere implementează diviziunea clasică din algebra relațională prin 
+   tehnica dublei negații (clauze NOT EXISTS corelate): „selectează voluntarii 
+   pentru care NU există niciun eveniment în baza de date la care ei să NU fi participat”.
+*/
+SELECT v.id_voluntar, 
+       v.nume AS Voluntar_Dedicat
+FROM Voluntar v
+WHERE NOT EXISTS (
+    SELECT e.id_eveniment
+    FROM Eveniment e
+    WHERE NOT EXISTS (
+        SELECT 1
+        FROM Voluntar_eveniment ve
+        WHERE ve.id_voluntar = v.id_voluntar
+          AND ve.id_eveniment = e.id_eveniment
+    )
+);
+
+
+/*
+   CEREREA 3: Analiza TOP-N
+   
+   Să se determine un „Top 3” al celor mai mari donații individuale 
+   înregistrate în sistem. Raportul va afișa poziția în clasament (1, 2, 3), 
+   numele donatorului și valoarea donației respective. Spre deosebire de Cererea 2 
+   de la exercițiul 12 (care calcula sume totale cumulate pe donator), această 
+   analiză extrage cele mai mari valori unice brute folosind ordonarea descrescătoare 
+   într-o subcerere și limitarea rândurilor prin pseudocoloana ROWNUM.
+ */
+SELECT ROWNUM AS Pozitie_Top, 
+       Nume_Donator, 
+       Valoare_Donatie
+FROM (
+    SELECT d.nume_donator AS Nume_Donator, 
+           dn.suma AS Valoare_Donatie
+    FROM Donator d
+    JOIN Donatie dn ON d.id_donator = dn.id_donator
+    ORDER BY dn.suma DESC -- Ordonare descrescătoare obligatorie pentru analiza Top-N
+)
+WHERE ROWNUM <= 3;
+--16. a)Optimizarea unei cereri, aplicând regulile de optimizare ce derivă din proprietățile operatorilor algebrei relaționale. Cererea va fi exprimată prin expresie algebrică, arbore algebric și limbaj (SQL), atât anterior cât și ulterior optimizării. 
+/*
+Să se afișeze numele și emailul voluntarilor născuți înainte de 1 ianuarie 2000 care au participat la evenimente 
+desfășurate în locația 'București'.
+*/
+/*
+   Interogare anterioară optimizării (Neoptimizată)
+   Explicație: Baza de date realizează mai întâi produsul cartezian între toate 
+   tabelele implicate, generând o cantitate mare de date temporare în memorie, 
+   urmând ca abia la final să aplice filtrele WHERE.
+ */
+SELECT v.nume, v.email
+FROM Voluntar v, Voluntar_eveniment ve, Eveniment e
+WHERE v.id_voluntar = ve.id_voluntar
+  AND ve.id_eveniment = e.id_eveniment
+  AND v.data_nasterii < TO_DATE('2000-01-01', 'YYYY-MM-DD')
+  AND e.locatie = 'București';
+
+
+/*
+   Interogare ulterioară optimizării (Optimizată)
+   Reguli aplicate din algebra relațională: 
+   1. Coborârea selecției: Filtrarea rândurilor (după data nașterii și locație) 
+      se face direct pe tabelele de bază, înainte de a le uni.
+   2. Coborârea proiecției: Se păstrează în memorie doar coloanele strict necesare 
+      pentru joncțiuni sau afișare.
+*/
+SELECT v.nume, v.email
+FROM (
+    SELECT id_voluntar, nume, email 
+    FROM Voluntar 
+    WHERE data_nasterii < TO_DATE('2000-01-01', 'YYYY-MM-DD')
+) v
+JOIN Voluntar_eveniment ve ON v.id_voluntar = ve.id_voluntar
+JOIN (
+    SELECT id_eveniment 
+    FROM Eveniment 
+    WHERE locatie = 'București'
+) e ON ve.id_eveniment = e.id_eveniment;

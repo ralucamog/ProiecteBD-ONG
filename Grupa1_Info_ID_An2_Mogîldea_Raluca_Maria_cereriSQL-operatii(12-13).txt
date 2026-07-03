@@ -1,0 +1,148 @@
+-- 12. Cereri  SQL complexe
+/*Cererea 1: (a și e)
+Să se afișeze numele coordonatorilor (cu majuscule) și o clasificare a acestora printr-o expresie CASE („Senior” pentru cei aderați înainte de 2024, „Junior” în rest). Se vor selecta doar acei membri care coordonează proiecte ce au cel puțin un eveniment programat, 
+folosind o subcerere sincronizată ce implică tabelele Membru, Proiect și Eveniment.*/
+SELECT UPPER(m.nume) AS Nume_Coordonator, 
+       m.email,
+       CASE 
+         WHEN m.data_aderare < TO_DATE('2024-01-01', 'YYYY-MM-DD') THEN 'Senior'
+         ELSE 'Junior'
+       END AS Statut_Vechime,
+       EXTRACT(YEAR FROM m.data_aderare) AS An_Aderare -- Functie data 1
+FROM Membru m
+WHERE EXISTS ( -- Subcerere sincronizata (a)
+    SELECT 1 
+    FROM Proiect p 
+    JOIN Eveniment e ON p.id_proiect = e.id_proiect -- Implica 3 tabele: m, p, e
+    WHERE p.id_membru = m.id_membru
+      AND LENGTH(e.nume_eveniment) > 5 -- Functie sir 1
+)
+AND INSTR(m.email, '@') > 0; -- Functie sir 2
+/*Cererea 2: (b și d)
+Să se afișeze numele donatorilor, email-ul (înlocuit cu 'Fara Email' dacă lipsește) și tipul acestora transformat („Individual” pentru 'Fizic' 
+și „Corporate” pentru 'Juridic'). Datele despre sumele totale donate vor fi extrase dintr-o subcerere nesincronizată în clauza FROM, 
+iar rezultatele vor fi ordonate descrescător după suma totală.*/
+SELECT d.nume_donator, 
+       NVL(d.email, 'Fara Email') AS Contact, -- NVL (d)
+       DECODE(d.tip_donator, 'Fizic', 'Individual', 'Juridic', 'Corporate') AS Categorie, -- DECODE (d)
+       sume_donatii.total_donat
+FROM Donator d, 
+     (SELECT id_donator, SUM(suma) AS total_donat -- Subcerere nesincronizata in FROM (b)
+      FROM Donatie 
+      GROUP BY id_donator) sume_donatii
+WHERE d.id_donator = sume_donatii.id_donator
+ORDER BY sume_donatii.total_donat DESC; -- Ordonare (d)
+/*Cererea 3: (c)
+Să se afișeze titlul proiectelor și media orelor de voluntariat investite 
+în evenimentele acestora, selectând doar acele proiecte a căror medie este 
+mai mare sau egală cu media tuturor orelor de voluntariat din sistem*/
+SELECT p.titlu, 
+       AVG(ve.ore_lucrate) AS Medie_Ore_Voluntariat -- Funcție grup (c)
+FROM Proiect p
+JOIN Eveniment e ON p.id_proiect = e.id_proiect
+JOIN Voluntar_eveniment ve ON e.id_eveniment = ve.id_eveniment
+GROUP BY p.titlu -- Grupare (c)
+HAVING AVG(ve.ore_lucrate) >= (SELECT AVG(ore_lucrate) FROM Voluntar_eveniment); -- Subcerere nesincronizată (c)
+/*Cererea 4: (f și e)
+Utilizând o clauză WITH, să se calculeze totalul orelor lucrate de fiecare voluntar. 
+Din acest rezultat, să se afișeze numele voluntarului formatat (Prima literă mare), vârsta acestuia exprimată 
+în luni și data la care va împlini 10 ani de activitate (estimat prin funcții pe date).*/
+WITH Ore_Voluntari AS ( -- Clauza WITH (f)
+    SELECT id_voluntar, SUM(ore_lucrate) AS total_ore
+    FROM Voluntar_eveniment
+    GROUP BY id_voluntar
+)
+SELECT INITCAP(v.nume) AS Nume_Voluntar, -- Functie sir 1 (e)
+       ROUND(MONTHS_BETWEEN(SYSDATE, v.data_nasterii)) AS Varsta_Luni, -- Functie date 1 (e)
+       ADD_MONTHS(SYSDATE, 120) AS Data_Revizuire_10_Ani, -- Functie date 2 (e)
+       ov.total_ore
+FROM Voluntar v
+JOIN Ore_Voluntari ov ON v.id_voluntar = ov.id_voluntar
+WHERE v.ocupatie IS NOT NULL;
+/*Cererea 5: (Mix de elemente)
+Să se afișeze evenimentele desfășurate în locații ce conțin litera 'u' (de la București) și 
+care aparțin unor proiecte coordonate de membri al căror nume începe cu litera 'P', 
+utilizând o subcerere sincronizată.*/
+SELECT e.nume_eveniment, 
+       e.locatie,
+       (SELECT p.titlu FROM Proiect p WHERE p.id_proiect = e.id_proiect) AS Proiect_Parinte
+FROM Eveniment e
+WHERE UPPER(e.locatie) LIKE '%U%' -- Functie sir
+AND EXISTS (
+    SELECT 1 FROM Proiect p1
+    JOIN Membru m ON p1.id_membru = m.id_membru
+    WHERE p1.id_proiect = e.id_proiect
+    AND UPPER(m.nume) LIKE 'P%' -- Functie sir
+);
+
+--13. Implementarea a 3 operații de actualizare și de suprimare
+/* 
+   OPERAȚII DE ACTUALIZARE (UPDATE)
+ */
+
+-- 1. Actualizarea descrierii proiectelor bazată pe numele coordonatorului
+--  Adaugă textul ' (PRIORITAR)' la descrierea proiectelor coordonate de membrul 'Popescu'.
+UPDATE Proiect
+SET descriere = descriere || ' (PRIORITAR)'
+WHERE id_membru = (
+    SELECT id_membru 
+    FROM Membru 
+    WHERE UPPER(nume) = 'POPESCU'
+);
+
+-- 2. Modificarea orelor de voluntariat în funcție de numele evenimentului
+-- Suplimentează cu o oră activitatea tuturor voluntarilor care au participat la evenimentul 'Distribuție S1'.
+UPDATE Voluntar_eveniment
+SET ore_lucrate = ore_lucrate + 1
+WHERE id_eveniment = (
+    SELECT id_eveniment 
+    FROM Eveniment 
+    WHERE nume_eveniment = 'Distribuție S1'
+);
+
+-- 3. Schimbarea monedei pentru donațiile venite de la companii (persoane juridice)
+-- Modifică moneda în 'EUR' pentru toate donațiile oferite de donatori de tip 'Juridic'.
+UPDATE Donatie
+SET moneda = 'EUR'
+WHERE id_donator IN (
+    SELECT id_donator 
+    FROM Donator 
+    WHERE tip_donator = 'Juridic'
+);
+
+COMMIT; -- Salvează modificările de la UPDATE
+
+
+/*
+   OPERAȚII DE SUPRIMARE (DELETE)
+ */
+
+-- 1. Ștergerea participărilor unui anumit voluntar din tabelul asociativ
+-- Șterge toate înregistrările de activitate pentru voluntarul cu email-ul 'mihai@ong.ro'.
+DELETE FROM Voluntar_eveniment
+WHERE id_voluntar = (
+    SELECT id_voluntar 
+    FROM Voluntar 
+    WHERE email = 'mihai@ong.ro'
+);
+
+-- 2. Eliminarea donațiilor mici făcute de persoane fizice
+-- Șterge din baza de date donațiile mai mici de 300 de unități efectuate de persoane fizice.
+DELETE FROM Donatie
+WHERE suma < 300 
+AND id_donator IN (
+    SELECT id_donator 
+    FROM Donator 
+    WHERE tip_donator = 'Fizic'
+);
+
+-- 3. Ștergerea alocărilor de voluntari pentru evenimentele dintr-o anumită locație
+-- Elimină din tabelul asociativ înregistrările voluntarilor care au lucrat la evenimente din locația 'Slobozia'.
+DELETE FROM Voluntar_eveniment
+WHERE id_eveniment IN (
+    SELECT id_eveniment 
+    FROM Eveniment 
+    WHERE locatie = 'Slobozia'
+);
+
+COMMIT; -- Salvează modificările de la DELETE
